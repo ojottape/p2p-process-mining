@@ -34,11 +34,14 @@ Practice:
 Study: conformance checking (token replay, fitness); Streamlit.
 
 Practice:
-- Compliance rules in SQL: invoice before order, payment without goods receipt, price change after goods receipt.
-- Streamlit dashboard: overview, process map, bottlenecks, compliance.
-- `docs/findings.md` with three improvement recommendations.
-- pytest on a small sample log; CI on GitHub Actions.
+- [x] Token replay against a normative model: `notebooks/03_conformance.ipynb`.
+- [x] Compliance rules in SQL: invoice before order, payment without goods receipt, price change after goods receipt (six rules, `src/p2p/conformance.py`).
+- [x] Streamlit dashboard: overview, process map, delays and rework, compliance.
+- [x] `docs/findings.md` with three improvement recommendations.
+- [x] pytest on a small hand-made log; CI on GitHub Actions.
 
 ## Week 4 (optional): showcase
 
-README with screenshots, a short video, a LinkedIn post.
+- [ ] Publish the repository on GitHub and check that CI passes.
+- [ ] README with dashboard screenshots and a short video or GIF.
+- [ ] LinkedIn post.
