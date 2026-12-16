@@ -42,6 +42,6 @@ Practice:
 
 ## Week 4 (optional): showcase
 
-- [ ] Publish the repository on GitHub and check that CI passes.
+- [x] Publish the repository on GitHub and check that CI passes.
 - [ ] README with dashboard screenshots and a short video or GIF.
 - [ ] LinkedIn post.

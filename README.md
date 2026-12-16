@@ -1,5 +1,7 @@
 # P2P Process Mining
 
+[![CI](https://github.com/ojottape/p2p-process-mining/actions/workflows/ci.yml/badge.svg)](https://github.com/ojottape/p2p-process-mining/actions/workflows/ci.yml)
+
 Process mining of a real purchase-to-pay (P2P) event log: how purchasing really runs in a large company, where it waits, and how much of it breaks the 3-way match.
 
 The result is three recommendations a process consultant would bring to the purchasing and accounts-payable teams: [docs/findings.md](docs/findings.md).
