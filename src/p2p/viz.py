@@ -69,3 +69,13 @@ def save_performance_map(log: pd.DataFrame, path: Path, min_share: float = 0.02)
         perf, start, end, str(path), aggregation_measure="median", rankdir="TB"
     )
     return path
+
+
+def save_petri_net(net, im, fm, path: Path) -> Path:
+    """Save a Petri net picture, left to right."""
+    import pm4py
+
+    ensure_graphviz()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pm4py.save_vis_petri_net(net, im, fm, str(path), rankdir="LR")
+    return path
