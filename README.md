@@ -18,6 +18,17 @@ The activities map to the usual SAP P2P steps:
 | Record Invoice Receipt | MIRO |
 | Clear Invoice | F110 / F-53 |
 
+## First findings
+
+![Process map, main flow](docs/img/dfg_frequency.png)
+
+- The happy path (order → goods receipt → invoice → payment) is only **33%** of order items. Most orders have no purchase requisition.
+- Order to payment takes **77 days** (median). Most of it is the payment term.
+- A **payment block** adds about **18 days** between invoice and payment. A **changed order** (price or quantity) adds about **21 days** to the cycle.
+- Blocks and changes concentrate in Packaging, Trading & End Products and raw-material areas.
+
+Details: [01 · exploration](notebooks/01_explore.ipynb), [02 · discovery](notebooks/02_discovery.ipynb).
+
 ## Business questions
 
 1. What is the real flow, compared with the expected one?

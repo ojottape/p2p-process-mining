@@ -24,10 +24,10 @@ Practice:
 Study: DFG, Inductive Miner, variants; SQL window functions (`LAG`, `LEAD`, `ROW_NUMBER`).
 
 Practice:
-- Process map (DFG/BPMN) and top variants.
-- Time between activities; bottlenecks.
-- Rework: repeated activities in the same case.
-- Deliverables: queries in `sql/`, `notebooks/02_discovery.ipynb`.
+- [x] Process map (DFG) and top variants.
+- [x] Time between activities; bottlenecks.
+- [x] Rework: repeated activities in the same case, and the days it adds.
+- [x] Deliverable: `notebooks/02_discovery.ipynb`, maps in `docs/img/`.
 
 ## Week 3: conformance and product
 
