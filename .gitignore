@@ -17,3 +17,4 @@ data/
 
 # Local tool settings
 .claude/
+.streamlit/secrets.toml

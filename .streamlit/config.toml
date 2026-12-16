@@ -1,13 +1,24 @@
 [theme]
 base = "light"
 primaryColor = "#257de0"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f4f4f2"
-textColor = "#191919"
+backgroundColor = "#eef1f5"
+secondaryBackgroundColor = "#f6f8fa"
+textColor = "#1b2430"
+linkColor = "#1f6fc9"
 font = "sans serif"
+baseRadius = "0.6rem"
+borderColor = "#dde2e8"
+dataframeBorderColor = "#e6e9ee"
+showWidgetBorder = true
 
 [client]
 toolbarMode = "minimal"
+showErrorDetails = "type"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+# Local tool: only this computer can open it, no uploads
+address = "localhost"
+maxUploadSize = 1
