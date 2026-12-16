@@ -7,6 +7,7 @@ Rodar:
 import tempfile
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -15,20 +16,35 @@ from p2p.cases import case_table
 from p2p.conformance import RULES
 from p2p.load import EVENTS_PARQUET, connect
 
-st.set_page_config(page_title="Processo de compras", layout="wide")
+BLUE = "#257de0"  # one series: one color
+GRAY = "#b4b4b0"  # the baseline we compare against
+TEXT = "#191919"
+
+st.set_page_config(page_title="Compras · do pedido ao pagamento", layout="wide")
+st.markdown(
+    """
+    <style>
+      .block-container {padding-top: 2rem; max-width: 1180px;}
+      h1 {font-size: 1.6rem !important; font-weight: 600 !important;}
+      h3 {font-size: 1.15rem !important; font-weight: 600 !important; margin-top: 1.5rem;}
+      [data-testid="stMetricValue"] {font-size: 1.7rem;}
+      .nota {color: #666; font-size: 0.9rem; margin: -0.6rem 0 0.8rem;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 @st.cache_data(show_spinner="Carregando os dados...")
 def load_cases() -> pd.DataFrame:
     cases = case_table(connect())
     cases["tipo"] = cases["item_category"].map(pt.CATEGORIES)
-    cases["caminho"] = cases["variant"].fillna("").map(pt.variant)
+    cases["mes"] = cases["po"].dt.strftime("%Y-%m")
     return cases
 
 
 @st.cache_data(show_spinner="Desenhando o mapa...")
 def process_map(case_ids: tuple[str, ...], kind: str) -> bytes:
-    """Mapa do processo (PNG) com quantidade ou tempo em cada seta."""
     con = connect()
     con.register("selected", pd.DataFrame({"case_id": case_ids}))
     events = con.sql(f"""
@@ -38,17 +54,55 @@ def process_map(case_ids: tuple[str, ...], kind: str) -> bytes:
     """).df()
     events["activity"] = events["activity"].map(pt.activity)
     log = viz.to_pm4py(events)
-    draw = viz.save_frequency_map if kind == "quantidade" else viz.save_performance_map
+    draw = viz.save_frequency_map if kind == "Quantidade" else viz.save_performance_map
     with tempfile.TemporaryDirectory() as tmp:
         return draw(log, Path(tmp) / "mapa.png").read_bytes()
 
 
-def percent(value: float) -> str:
+def pct(value: float) -> str:
     return f"{100 * value:.1f}%".replace(".", ",")
 
 
-def number(value: float) -> str:
+def num(value: float) -> str:
     return f"{value:,.0f}".replace(",", ".")
+
+
+def bar_column(title: str):
+    """Percentage shown as a small bar plus the number, one decimal."""
+    return st.column_config.ProgressColumn(title, format="%.1f%%", min_value=0, max_value=100)
+
+
+def table_height(rows: int) -> int:
+    """Show every row, so the table does not scroll inside the page."""
+    return 35 * (rows + 1) + 3
+
+
+def note(text: str) -> None:
+    st.markdown(f"<p class='nota'>{text}</p>", unsafe_allow_html=True)
+
+
+def hbar(data: pd.DataFrame, label: str, value: str, unit: str, highlight: str | None = None):
+    """Horizontal bars in the given order, with the value written at the end of each bar."""
+    base = alt.Chart(data).encode(
+        y=alt.Y(f"{label}:N", sort=None, title=None, axis=alt.Axis(labelLimit=280)),
+        x=alt.X(f"{value}:Q", title=None, axis=None),
+        tooltip=[alt.Tooltip(f"{label}:N", title=" "), alt.Tooltip(f"{value}:Q", title=unit)],
+    )
+    color = (
+        alt.condition(alt.datum[label] == highlight, alt.value(GRAY), alt.value(BLUE))
+        if highlight
+        else alt.value(BLUE)
+    )
+    bars = base.mark_bar(height=18, cornerRadiusEnd=4).encode(color=color)
+    text = base.mark_text(align="left", dx=6, color=TEXT, fontSize=13).encode(
+        text=alt.Text(f"{value}:Q", format=".0f")
+    )
+    return (
+        (bars + text)
+        .properties(height=alt.Step(30))
+        .configure_view(stroke=None)
+        .configure_axis(labelColor=TEXT, labelFontSize=13, domain=False, ticks=False, grid=False)
+    )
 
 
 if not EVENTS_PARQUET.exists():
@@ -57,175 +111,184 @@ if not EVENTS_PARQUET.exists():
 
 cases = load_cases()
 
-# ---- Filtros -------------------------------------------------------------------------
-st.sidebar.header("Filtros")
-tipos = st.sidebar.multiselect(
-    "Tipo de compra",
-    list(pt.CATEGORIES.values()),
-    default=[pt.CATEGORIES["3-way match, invoice before GR"]],
-    placeholder="Todos os tipos",
-    help="3 vias: o pagamento exige pedido, entrada de mercadoria e fatura batendo.",
-)
-areas = st.sidebar.multiselect(
-    "Área de compra", sorted(cases["spend_area"].unique()), placeholder="Todas as áreas"
+# ---- Cabeçalho e filtros (uma linha, acima de tudo) ----------------------------------
+st.title("Compras · do pedido ao pagamento")
+note(
+    "Itens de pedido de 2018 de uma multinacional, reconstruídos a partir dos registros do SAP. "
+    "Dados públicos e anônimos "
+    "(<a href='https://doi.org/10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1'>BPI 2019</a>)."
 )
 
-view = cases
-if tipos:
-    view = view[view["tipo"].isin(tipos)]
-if areas:
-    view = view[view["spend_area"].isin(areas)]
-
-st.sidebar.caption(f"{number(len(view))} de {number(len(cases))} itens de pedido")
-st.sidebar.caption(
-    "Dados reais e anônimos de uma multinacional, 2018: "
-    "[BPI Challenge 2019](https://doi.org/10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1)"
+months = sorted(cases["mes"].dropna().unique())
+f1, f2, f3 = st.columns([2, 1.3, 1.3])
+MONTHS_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+start, end = f1.select_slider(
+    "Pedidos criados entre",
+    options=months,
+    value=(months[0], months[-1]),
+    format_func=lambda m: f"{MONTHS_PT[int(m[5:]) - 1]}/{m[2:4]}",
 )
+tipo = f2.selectbox("Tipo de compra", ["Todos"] + list(pt.CATEGORIES.values()))
+area = f3.selectbox("Área de compra", ["Todas"] + sorted(cases["spend_area"].unique()))
 
-st.title("Compras: como o processo funciona de verdade")
-st.caption(
-    "Do pedido ao pagamento, reconstruído a partir dos registros do sistema (process mining)."
-)
+view = cases[cases["mes"].between(start, end)]
+if tipo != "Todos":
+    view = view[view["tipo"] == tipo]
+if area != "Todas":
+    view = view[view["spend_area"] == area]
 
 if view.empty:
     st.warning("Nenhum item com esses filtros.")
     st.stop()
 
-resumo, mapa, atrasos, regras = st.tabs(["Resumo", "Mapa do processo", "Atrasos", "Regras"])
+paid = view.dropna(subset=["days_po_to_clear"])
 
-# ---- Resumo --------------------------------------------------------------------------
-with resumo:
-    paid = view.dropna(subset=["days_po_to_clear"])
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Itens de pedido", number(len(view)))
-    c2.metric("Seguem o caminho ideal", percent(view["happy_path"].mean()))
-    c3.metric(
-        "Do pedido ao pagamento",
-        f"{paid['days_po_to_clear'].median():.0f} dias" if len(paid) else "—",
-        help="Mediana, só itens já pagos.",
-    )
-    c4.metric("Quebram alguma regra", percent(view["any_violation"].mean()))
+# ---- Números principais --------------------------------------------------------------
+st.divider()
+k1, k2, k3, k4 = st.columns(4)
+k1.metric("Itens de pedido", num(len(view)))
+k2.metric(
+    "Do pedido ao pagamento",
+    f"{paid['days_po_to_clear'].median():.0f} dias" if len(paid) else "—",
+    help="Mediana dos itens já pagos.",
+)
+k3.metric(
+    "Fatura bloqueada",
+    pct(view["payment_block"].mean()),
+    help="Itens em que a fatura ficou bloqueada para pagamento.",
+)
+k4.metric(
+    "Quebram uma regra",
+    pct(view["any_violation"].mean()),
+    help="Pelo menos uma das 6 regras do 3 vias (pedido × entrada × fatura).",
+)
 
-    st.subheader("Caminhos mais comuns")
-    st.caption(
-        "Caminho ideal: Criar pedido → Entrada de mercadoria → Lançar fatura → Pagar fatura."
+# ---- 1. O que atrasa -----------------------------------------------------------------
+situation = (
+    paid["payment_block"].map({True: "b", False: ""})
+    + paid["order_changed"].map({True: "m", False: ""})
+).map({"": "Sem problemas", "b": "Fatura bloqueada", "m": "Pedido alterado", "bm": "Os dois"})
+days = paid.groupby(situation)["days_po_to_clear"].median()
+order = ["Sem problemas", "Fatura bloqueada", "Pedido alterado", "Os dois"]
+days = days.reindex([o for o in order if o in days.index])
+
+st.subheader("O que atrasa o pagamento")
+if "Sem problemas" in days.index and len(days) > 1:
+    extra = days.drop("Sem problemas").max() - days["Sem problemas"]
+    note(
+        f"Um item sem problemas é pago em {days['Sem problemas']:.0f} dias. "
+        f"Fatura bloqueada e pedido alterado somam até {extra:.0f} dias a mais. "
+        "É aqui que está o ganho."
     )
-    top = view["caminho"].value_counts().head(8)
-    st.dataframe(
-        pd.DataFrame(
-            {
-                "Caminho": top.index,
-                "Itens": top.values,
-                "% dos itens": [percent(v) for v in top.values / len(view)],
-            }
-        ),
-        hide_index=True,
+if days.empty:
+    note("Nenhum item pago neste recorte (consignação não tem fatura por item).")
+else:
+    chart_data = days.round(0).rename("dias").rename_axis("situação").reset_index()
+    st.altair_chart(
+        hbar(chart_data, "situação", "dias", "dias (mediana)", highlight="Sem problemas"),
         width="stretch",
     )
 
-# ---- Mapa do processo ----------------------------------------------------------------
-with mapa:
-    kind = st.radio(
-        "Mostrar nas setas",
-        ["quantidade", "tempo"],
-        format_func={"quantidade": "Quantas vezes", "tempo": "Quanto tempo (mediana)"}.get,
-        horizontal=True,
+# ---- 2. Onde acontece ----------------------------------------------------------------
+st.subheader("Onde acontece")
+by_area = (
+    view.groupby("spend_area")
+    .agg(
+        itens=("case_id", "count"),
+        bloqueio=("payment_block", "mean"),
+        alterado=("order_changed", "mean"),
+        regra=("any_violation", "mean"),
     )
-    st.caption(
-        "Cada caixa é uma etapa; cada seta, o que veio logo depois. "
-        "Setas grossas são os caminhos mais comuns; no tempo, vermelho é lento."
+    .query("itens >= 300")
+    .sort_values("itens", ascending=False)
+)
+if len(by_area) > 1:
+    worst = by_area["bloqueio"].idxmax()
+    note(
+        f"{worst} tem a maior taxa de fatura bloqueada ({pct(by_area.loc[worst, 'bloqueio'])}). "
+        "Áreas grandes e com taxa alta são onde uma melhoria rende mais."
     )
+area_table = by_area.rename_axis("Área").reset_index()
+area_table[["bloqueio", "alterado", "regra"]] *= 100
+st.dataframe(
+    area_table,
+    hide_index=True,
+    width="stretch",
+    height=table_height(len(area_table)),
+    column_config={
+        "itens": st.column_config.NumberColumn("Itens", format="localized"),
+        "bloqueio": bar_column("Fatura bloqueada"),
+        "alterado": bar_column("Pedido alterado"),
+        "regra": bar_column("Quebra uma regra"),
+    },
+)
+
+# ---- 3. Quem quebra as regras --------------------------------------------------------
+st.subheader("Quem quebra as regras")
+vendors = (
+    view.groupby("vendor")
+    .agg(itens=("case_id", "count"), problemas=("any_violation", "sum"))
+    .query("problemas > 0")
+    .sort_values("problemas", ascending=False)
+)
+if vendors.empty:
+    note("Nenhum item quebra as regras com esses filtros.")
+else:
+    top10 = vendors["problemas"].head(10).sum() / vendors["problemas"].sum()
+    note(
+        f"{num(vendors['problemas'].sum())} itens com problema. Os 10 primeiros fornecedores "
+        f"respondem por {pct(top10)} deles: poucas conversas resolvem boa parte."
+    )
+    left, right = st.columns([1.1, 1])
+    rules = pd.DataFrame(
+        {
+            "regra": [pt.RULES[r.code][0] for r in RULES],
+            "itens": [int(view[r.code].sum()) for r in RULES],
+        }
+    ).query("itens > 0")
+    with left:
+        st.markdown("**Por regra**")
+        st.altair_chart(hbar(rules, "regra", "itens", "itens"), width="stretch")
+    with right:
+        st.markdown("**Por fornecedor**")
+        vendors["parte"] = 100 * vendors["problemas"] / vendors["itens"]
+        st.dataframe(
+            vendors.head(10).rename_axis("Fornecedor").reset_index(),
+            hide_index=True,
+            width="stretch",
+            height=table_height(min(10, len(vendors))),
+            column_config={
+                "itens": st.column_config.NumberColumn("Itens", format="localized"),
+                "problemas": st.column_config.NumberColumn("Com problema", format="localized"),
+                "parte": bar_column("% dos itens dele"),
+            },
+        )
+
+    with st.expander("Lista de itens para revisar"):
+        codes = [r.code for r in RULES if view[r.code].any()]
+        chosen = st.selectbox("Regra", codes, format_func=lambda c: pt.RULES[c][0])
+        note(pt.RULES[chosen][1])
+        review = view.loc[
+            view[chosen], ["case_id", "vendor", "spend_area", "tipo", "po_value_eur", "po"]
+        ].sort_values("po_value_eur", ascending=False)
+        review.columns = ["Item", "Fornecedor", "Área", "Tipo", "Valor (€)", "Data do pedido"]
+        st.dataframe(review, hide_index=True, width="stretch", height=300)
+        st.download_button(
+            "Baixar CSV",
+            review.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
+            file_name=f"itens_{chosen}.csv",
+            mime="text/csv",
+        )
+
+# ---- 4. Mapa -------------------------------------------------------------------------
+st.subheader("Como o processo anda")
+note(
+    "Cada caixa é uma etapa e cada seta, o que veio logo depois. "
+    "O caminho ideal é: criar pedido, entrada de mercadoria, lançar fatura, pagar."
+)
+kind = st.segmented_control("Nas setas", ["Quantidade", "Tempo"], default="Quantidade")
+if st.toggle("Mostrar mapa", value=False, help="Leva alguns segundos para desenhar."):
     sample = view["case_id"]
     if len(sample) > 60_000:
         sample = sample.sample(60_000, random_state=0)
-    st.image(process_map(tuple(sorted(sample)), kind))
-
-# ---- Atrasos -------------------------------------------------------------------------
-with atrasos:
-    st.caption("Itens já pagos: quanto tempo do pedido ao pagamento, com e sem problemas.")
-    paid = view.dropna(subset=["days_po_to_clear"])
-    group = (
-        paid["payment_block"].map({True: "bloqueio", False: ""})
-        + paid["order_changed"].map({True: "mudança", False: ""})
-    ).map(
-        {
-            "": "Sem problemas",
-            "bloqueio": "Fatura bloqueada",
-            "mudança": "Pedido alterado",
-            "bloqueiomudança": "Bloqueada e alterado",
-        }
-    )
-    days = paid.groupby(group)["days_po_to_clear"].median().round(0)
-    order = ["Sem problemas", "Fatura bloqueada", "Pedido alterado", "Bloqueada e alterado"]
-    days = days.reindex([o for o in order if o in days.index])
-    st.bar_chart(days, horizontal=True, x_label="", y_label="dias (mediana)", sort=False)
-
-    if "Sem problemas" in days.index and len(days) > 1:
-        worst = days.drop("Sem problemas").max()
-        st.info(
-            f"Um item sem problemas leva **{days['Sem problemas']:.0f} dias**. "
-            f"Com problemas, chega a **{worst:.0f} dias**."
-        )
-
-    st.subheader("Por área de compra")
-    by_area = (
-        view.groupby("spend_area")
-        .agg(
-            Itens=("case_id", "count"),
-            bloqueio=("payment_block", "mean"),
-            alterado=("order_changed", "mean"),
-        )
-        .query("Itens >= 500")
-        .sort_values("bloqueio", ascending=False)
-    )
-    by_area["% com fatura bloqueada"] = by_area.pop("bloqueio").map(percent)
-    by_area["% com pedido alterado"] = by_area.pop("alterado").map(percent)
-    st.dataframe(by_area.rename_axis("Área"), width="stretch")
-
-# ---- Regras --------------------------------------------------------------------------
-with regras:
-    st.caption("Regras do 3 vias (pedido × entrada × fatura). O valor é o dos pedidos, não perda.")
-    rows = []
-    for rule in RULES:
-        title, why = pt.RULES[rule.code]
-        hit = view[view[rule.code]]
-        rows.append(
-            {
-                "Regra": title,
-                "O que significa": why,
-                "Itens": len(hit),
-                "% dos itens": percent(len(hit) / len(view)),
-                "Valor dos pedidos (€)": number(hit["po_value_eur"].sum()),
-            }
-        )
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-
-    st.subheader("Fornecedores com mais problemas")
-    vendors = (
-        view.groupby("vendor")
-        .agg(Itens=("case_id", "count"), Problemas=("any_violation", "sum"))
-        .query("Problemas > 0")
-        .sort_values("Problemas", ascending=False)
-    )
-    if vendors.empty:
-        st.success("Nenhum problema com esses filtros.")
-    else:
-        vendors["% de todos os problemas (acumulado)"] = (
-            vendors["Problemas"].cumsum() / vendors["Problemas"].sum()
-        ).map(percent)
-        st.dataframe(vendors.head(10).rename_axis("Fornecedor"), width="stretch")
-
-    st.subheader("Itens para revisar")
-    codes = [r.code for r in RULES]
-    chosen = st.selectbox("Regra", codes, format_func=lambda c: pt.RULES[c][0])
-    review = view.loc[
-        view[chosen], ["case_id", "vendor", "spend_area", "tipo", "po_value_eur", "po"]
-    ].sort_values("po_value_eur", ascending=False)
-    review.columns = ["Item", "Fornecedor", "Área", "Tipo", "Valor (€)", "Data do pedido"]
-    st.dataframe(review, hide_index=True, width="stretch")
-    st.download_button(
-        "Baixar em CSV",
-        review.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
-        file_name=f"itens_{chosen}.csv",
-        mime="text/csv",
-    )
+    st.image(process_map(tuple(sorted(sample)), kind or "Quantidade"), width=820)

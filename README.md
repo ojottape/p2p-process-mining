@@ -41,7 +41,7 @@ Recommendations: stop retroactive ordering at the few vendors that cause it, cut
 
 The six business rules live in [src/p2p/conformance.py](src/p2p/conformance.py) and are tested on a hand-made log in [tests/test_conformance.py](tests/test_conformance.py).
 
-The **dashboard** (in Portuguese) puts it together with filters by purchase type and spend area: summary, process map, delays, rules, and a list of order items to review (CSV download).
+The **dashboard** (one page, in Portuguese) answers four questions for the selected period, purchase type and spend area: what delays payment, where it happens, who breaks the rules (with a CSV list of items to review), and how the process flows.
 
 ## Stack
 
