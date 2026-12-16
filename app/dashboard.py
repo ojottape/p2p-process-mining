@@ -54,13 +54,6 @@ CSS = """
   .why {color: #5b6573; font-size: .9rem; margin: 0 0 .6rem;}
   .why b {color: #1b2430;}
   .foot {color: #8a94a3; font-size: .8rem; text-align: center; margin-top: 1.5rem;}
-  /* watermark: fixed, behind content, never blocks clicks */
-  .wm {position: fixed; inset: 0; pointer-events: none; z-index: 0;
-       display: flex; align-items: center; justify-content: center;}
-  .wm span {font-size: 9rem; font-weight: 800; color: #14213d; opacity: .035;
-            transform: rotate(-24deg); letter-spacing: .05em; user-select: none;}
-  .wm-corner {position: fixed; right: 14px; bottom: 10px; pointer-events: none; z-index: 1000;
-              color: #14213d; opacity: .35; font-size: .8rem; font-weight: 600;}
 </style>
 """
 
@@ -213,10 +206,6 @@ def trend(data: pd.DataFrame) -> alt.Chart:
 
 # ---- Page ----------------------------------------------------------------------------
 st.markdown(CSS, unsafe_allow_html=True)
-st.markdown(
-    f"<div class='wm'><span>{AUTHOR}</span></div><div class='wm-corner'>{AUTHOR}</div>",
-    unsafe_allow_html=True,
-)
 
 if not EVENTS_PARQUET.exists():
     st.error("Sem dados. Rode `uv run python scripts/download.py` e `uv run python -m p2p.load`.")
