@@ -23,7 +23,7 @@ def statements(sql: str) -> list[str]:
 
 
 def main(path: str) -> None:
-    # DuckDB draws tables with box characters; the Windows console default (cp1252) lacks them
+    # DuckDB prints tables with box-drawing characters and the Windows console (cp1252) chokes on them
     sys.stdout.reconfigure(encoding="utf-8")
     con = connect()
     for stmt in statements(Path(path).read_text(encoding="utf-8")):

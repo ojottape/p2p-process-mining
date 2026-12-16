@@ -35,9 +35,9 @@ Recommendations: stop retroactive ordering at the few vendors that cause it, cut
 
 | Notebook | Question | Techniques |
 |---|---|---|
-| [01 · exploration](notebooks/01_explore.ipynb) | What is in the log, and is it clean? | SQL aggregates, data quality checks |
-| [02 · discovery](notebooks/02_discovery.ipynb) | What does the real process look like, and where does it wait? | variants, directly-follows graph with `LEAD`, cycle times |
-| [03 · conformance](notebooks/03_conformance.ipynb) | Does it follow the rules? | token replay on a Petri net, 3-way match rules in SQL |
+| [01 exploration](notebooks/01_explore.ipynb) | What is in the log, and is it clean? | SQL aggregates, data quality checks |
+| [02 discovery](notebooks/02_discovery.ipynb) | What does the real process look like, and where does it wait? | variants, directly-follows graph with `LEAD`, cycle times |
+| [03 conformance](notebooks/03_conformance.ipynb) | Does it follow the rules? | token replay on a Petri net, 3-way match rules in SQL |
 
 The six business rules live in [src/p2p/conformance.py](src/p2p/conformance.py) and are tested on a hand-made log in [tests/test_conformance.py](tests/test_conformance.py).
 

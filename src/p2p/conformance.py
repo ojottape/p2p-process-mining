@@ -136,7 +136,7 @@ def token_replay(log: pd.DataFrame, net, im, fm) -> pd.DataFrame:
     import pm4py
     from pm4py.util import constants
 
-    constants.SHOW_PROGRESS_BAR = False  # no progress bar in notebooks or the dashboard
+    constants.SHOW_PROGRESS_BAR = False  # tqdm floods the notebook output otherwise
     return pm4py.conformance_diagnostics_token_based_replay(
         log, net, im, fm, return_diagnostics_dataframe=True
     )

@@ -1,7 +1,6 @@
-"""Painel do processo de compras (P2P).
+"""Painel do processo de compras (P2P), feito em cima do log BPI 2019.
 
-Rodar:
-    uv run streamlit run app/dashboard.py
+Para rodar: uv run streamlit run app/dashboard.py
 """
 
 import html
@@ -20,36 +19,35 @@ from p2p.load import EVENTS_PARQUET, connect
 AUTHOR = "jpfinatto"
 DATA_URL = "https://doi.org/10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1"
 
-# Colors: one blue for the data, gray for the baseline, text inks for labels
+# Blue for the data, gray for the "no problem" bar we compare against
 BLUE = "#257de0"
 GRAY = "#aab2bd"
 INK = "#1b2430"
 INK_2 = "#5b6573"
 GRID = "#e6e9ee"
 
+# The log leaves some areas blank; show them in Portuguese like the rest
 AREA_PT = {"(blank)": "(sem área)", "Spend Area Unidentified": "Área não identificada"}
 MONTHS_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 
-st.set_page_config(page_title="Compras · do pedido ao pagamento", layout="wide")
+st.set_page_config(page_title="Do pedido ao pagamento", layout="wide")
 
 CSS = """
 <style>
   .block-container {padding-top: 1.2rem; padding-bottom: 3rem; max-width: 1240px;}
-  /* cards: bordered containers on a white surface */
+  /* st.container(border=True) comes out transparent; I want white cards on the gray page */
   [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] {background: #ffffff;}
   .hero {background: #14213d; color: #fff; border-radius: 0.8rem; padding: 1.4rem 1.6rem;
          margin-bottom: 1rem; position: relative; overflow: hidden;}
   .hero h1 {color: #fff; font-size: 1.55rem; font-weight: 650; margin: 0 0 .3rem; padding: 0;}
   .hero p {color: #c8d1de; margin: 0; font-size: .95rem;}
   .hero a {color: #9cc7ff;}
-  .hero .tag {position: absolute; right: 1.4rem; top: 1.2rem; color: #9fb0c8;
-              font-size: .8rem; letter-spacing: .08em;}
+  .hero .by {position: absolute; right: 1.6rem; top: 1.3rem; color: #9fb0c8; font-size: .85rem;}
   .kpi {background: #fff; border: 1px solid #dde2e8; border-radius: .7rem;
         padding: .9rem 1rem; height: 100%;}
   .kpi .label {color: #5b6573; font-size: .85rem;}
   .kpi .value {color: #1b2430; font-size: 1.75rem; font-weight: 650; line-height: 1.25;}
   .kpi .ctx {color: #5b6573; font-size: .8rem;}
-  .kpi.accent {border-left: 4px solid #257de0;}
   .sec {font-size: 1.05rem; font-weight: 650; color: #1b2430; margin: 0 0 .15rem;}
   .why {color: #5b6573; font-size: .9rem; margin: 0 0 .6rem;}
   .why b {color: #1b2430;}
@@ -64,17 +62,16 @@ def load_cases() -> pd.DataFrame:
     cases["tipo"] = cases["item_category"].map(pt.CATEGORIES)
     cases["mes"] = cases["po"].dt.strftime("%Y-%m")
     cases["spend_area"] = cases["spend_area"].replace(AREA_PT)
-    # Consignment items have no invoice: leave them out of the blocked-invoice rate
+    # Consignment has no invoice per item, so it would only dilute the blocked-invoice rate
     cases["bloq"] = cases["payment_block"].astype(float).where(cases["tipo"] != "Consignação")
     return cases
 
 
 @st.cache_data
 def complete_months() -> list[str]:
-    """Months where at least half the items were already paid when the log was cut.
-
-    Later months look faster and cleaner only because their slow items are still open.
-    """
+    # The log was cut in early 2019. Orders from the last months look fast and clean only
+    # because their slow items are still open, so I only trust months where at least
+    # half the items were already paid.
     cases = load_cases()
     share = cases.assign(pago=cases["days_po_to_clear"].notna()).groupby("mes")["pago"].mean()
     return sorted(share[share >= 0.5].index)
@@ -96,7 +93,7 @@ def process_map(case_ids: tuple[str, ...], kind: str) -> bytes:
         return draw(log, Path(tmp) / "mapa.png").read_bytes()
 
 
-# ---- Small helpers -------------------------------------------------------------------
+# Number formatting in pt-BR (Python's own locale support is unreliable on Windows)
 def pct(value: float) -> str:
     if pd.isna(value):
         return "—"
@@ -119,21 +116,19 @@ def month_label(m: str) -> str:
 
 
 def esc(value) -> str:
-    """Escape anything that comes from the data before it goes into HTML."""
+    # Area and vendor names go into HTML below, so escape them first
     return html.escape(str(value))
 
 
-def kpi(col, label: str, value: str, ctx: str, accent: bool = False) -> None:
-    css = "kpi accent" if accent else "kpi"
+def kpi(col, label: str, value: str, ctx: str) -> None:
     col.markdown(
-        f"<div class='{css}'><div class='label'>{label}</div>"
+        f"<div class='kpi'><div class='label'>{label}</div>"
         f"<div class='value'>{value}</div><div class='ctx'>{ctx}</div></div>",
         unsafe_allow_html=True,
     )
 
 
 def section(title: str, why: str) -> None:
-    """Section title plus one line saying what the reader gets from it."""
     st.markdown(f"<p class='sec'>{title}</p><p class='why'>{why}</p>", unsafe_allow_html=True)
 
 
@@ -157,8 +152,8 @@ def styled(chart: alt.Chart) -> alt.Chart:
 
 
 def hbar(data: pd.DataFrame, label: str, value: str, unit: str, highlight: str | None = None):
-    """Horizontal bars in the given order, value written at the end of each bar."""
-    data = data.assign(rotulo=data[value].map(num))  # pt-BR thousands: 3.621
+    # Value written at the end of the bar, so there is no need for an axis
+    data = data.assign(rotulo=data[value].map(num))
     base = alt.Chart(data).encode(
         y=alt.Y(f"{label}:N", sort=None, title=None, axis=alt.Axis(labelLimit=260, grid=False)),
         x=alt.X(f"{value}:Q", title=None, axis=None, scale=alt.Scale(nice=False)),
@@ -177,7 +172,6 @@ def hbar(data: pd.DataFrame, label: str, value: str, unit: str, highlight: str |
 
 
 def trend(data: pd.DataFrame) -> alt.Chart:
-    """Monthly share of blocked invoices: 2px line, hover rule and tooltip."""
     x = alt.X("mês:N", sort=None, title=None, axis=alt.Axis(labelAngle=0, grid=False))
     y = alt.Y(
         "bloqueadas:Q", title="% de faturas bloqueadas",
@@ -204,7 +198,6 @@ def trend(data: pd.DataFrame) -> alt.Chart:
     return styled((line + rule + points).properties(height=230))
 
 
-# ---- Page ----------------------------------------------------------------------------
 st.markdown(CSS, unsafe_allow_html=True)
 
 if not EVENTS_PARQUET.exists():
@@ -214,16 +207,17 @@ if not EVENTS_PARQUET.exists():
 cases = load_cases()
 
 st.markdown(
-    f"""<div class='hero'><span class='tag'>{AUTHOR.upper()}</span>
-    <h1>Compras · do pedido ao pagamento</h1>
-    <p>Onde o processo de compras perde tempo e quem quebra as regras de conferência (pedido × entrada × fatura).
-    251 mil itens de pedido de 2018, reconstruídos dos registros do SAP
-    (<a href='{DATA_URL}' target='_blank' rel='noopener noreferrer'>dados públicos e anônimos</a>).</p>
+    f"""<div class='hero'><span class='by'>@{AUTHOR}</span>
+    <h1>Do pedido ao pagamento</h1>
+    <p>Olhei 251 mil itens de pedido de compra de 2018, tirados do SAP de uma multinacional
+    (<a href='{DATA_URL}' target='_blank' rel='noopener noreferrer'>dados públicos, BPI Challenge 2019</a>).
+    A ideia é responder três perguntas: o que atrasa o pagamento, onde isso acontece
+    e quem não segue a conferência entre pedido, entrada e fatura.</p>
     </div>""",
     unsafe_allow_html=True,
 )
 
-# ---- Filters: one row, above everything they scope -----------------------------------
+# Filters
 months = sorted(cases["mes"].dropna().unique())
 with st.container(border=True):
     f1, f2, f3, f4 = st.columns([2.2, 1.5, 1.5, 0.7], vertical_alignment="bottom")
@@ -260,7 +254,7 @@ last_complete = month_label(complete[-1])
 paid = view[view["mes"].isin(complete)].dropna(subset=["days_po_to_clear"])
 clean = paid[~paid["payment_block"] & ~paid["order_changed"]]
 
-# ---- KPIs ----------------------------------------------------------------------------
+# Big numbers
 k1, k2, k3, k4 = st.columns(4)
 kpi(k1, "Itens de pedido", num(len(view)), f"{pct(len(view) / len(cases))} do total")
 kpi(
@@ -268,18 +262,17 @@ kpi(
     "Do pedido ao pagamento",
     days_txt(paid["days_po_to_clear"].median()) if len(paid) else "—",
     (
-        f"mediana, pedidos até {last_complete} · sem problemas: "
+        f"mediana dos pedidos até {last_complete}; sem problemas, "
         f"{days_txt(clean['days_po_to_clear'].median())}"
     )
     if len(clean)
     else f"sem itens pagos de pedidos até {last_complete}",
-    accent=True,
 )
 kpi(
     k3,
     "Fatura bloqueada",
     pct(view["bloq"].mean()),
-    "das faturas travaram no pagamento"
+    "das faturas ficaram presas antes de pagar"
     if view["bloq"].notna().any()
     else "sem faturas neste recorte",
 )
@@ -291,7 +284,7 @@ kpi(
 )
 st.write("")
 
-# ---- Row 1: what delays payment + trend ----------------------------------------------
+# What delays payment, and whether it is a one-off or all year
 situation = (
     paid["payment_block"].map({True: "b", False: ""})
     + paid["order_changed"].map({True: "m", False: ""})
@@ -307,14 +300,13 @@ with left, st.container(border=True, height="stretch"):
         extra = round(days.drop("Sem problemas").max() - base)
         if extra > 0:
             why = (
-                f"Sem problemas, o item é pago em <b>{days_txt(base)}</b>. "
-                f"Bloqueio e mudança no pedido somam até <b>{days_txt(extra)} a mais</b>: "
-                "é aí que está o ganho."
+                f"Um item sem problema leva <b>{days_txt(base)}</b> para ser pago. Com fatura "
+                f"bloqueada ou pedido alterado, leva até <b>{days_txt(extra)} a mais</b>."
             )
         else:
             why = (
-                f"Sem problemas, o item é pago em <b>{days_txt(base)}</b>. Neste recorte, "
-                "bloqueio e mudança no pedido não atrasam o pagamento."
+                f"Um item sem problema leva <b>{days_txt(base)}</b> para ser pago. Aqui, "
+                "bloqueio e pedido alterado não fazem diferença."
             )
     else:
         why = "Dias do pedido ao pagamento (mediana), por situação do item."
@@ -333,7 +325,7 @@ with left, st.container(border=True, height="stretch"):
         )
 
 with right, st.container(border=True, height="stretch"):
-    # Recent months would show a false drop (their items had not reached payment yet)
+    # Same cut as above: recent months would show a drop that is not real
     invoiced = view[view["bloq"].notna()]
     monthly = (
         invoiced[invoiced["mes"].isin(complete)]
@@ -352,13 +344,13 @@ with right, st.container(border=True, height="stretch"):
     elif len(monthly) >= 2:
         hi = monthly.loc[monthly["bloqueadas"].idxmax()]
         why = (
-            f"O pior mês foi <b>{esc(hi['mês'])}</b>, com <b>{pct(hi['bloqueadas'] / 100)}</b> "
-            "das faturas bloqueadas. Mostra se o problema é constante ou pontual."
+            f"Pior mês: <b>{esc(hi['mês'])}</b>, com <b>{pct(hi['bloqueadas'] / 100)}</b> "
+            "das faturas bloqueadas. Dá para ver se o bloqueio é de um período ou do ano todo."
         )
     elif invoiced.empty:
         why = "Sem faturas neste recorte (consignação não tem fatura por item)."
     else:
-        why = "Menos de 2 meses com 50 faturas ou mais neste recorte: sem tendência para mostrar."
+        why = "Poucas faturas por mês neste recorte (menos de 50), então não dá para ver tendência."
     section("Bloqueios mês a mês", why)
     if len(monthly) >= 2:
         st.altair_chart(trend(monthly), width="stretch")
@@ -368,7 +360,7 @@ with right, st.container(border=True, height="stretch"):
             "da tendência: menos da metade já tinha sido paga quando os dados foram extraídos."
         )
 
-# ---- Row 2: where it happens ---------------------------------------------------------
+# Which spend areas have the most blocks and changes
 by_area = (
     view.groupby("spend_area")
     .agg(
@@ -382,24 +374,22 @@ by_area = (
 )
 with st.container(border=True):
     if area != "Todas":
-        why = "Uma área selecionada: os números estão nos cartões acima. Escolha <b>Todas</b> para comparar."
+        why = "Você filtrou uma área só, então os números dela estão lá em cima. Para comparar, escolha <b>Todas</b>."
     elif len(by_area) > 1 and by_area["bloqueio"].max() > 0:
         worst = by_area["bloqueio"].idxmax()
         why = (
-            f"Entre as áreas com 300 itens ou mais, <b>{esc(worst)}</b> tem a maior taxa de "
-            f"fatura bloqueada (<b>{pct(by_area.loc[worst, 'bloqueio'])}</b>). Comece pelas "
-            "áreas grandes com taxa alta: é onde uma melhoria rende mais."
+            f"<b>{esc(worst)}</b> é a área com mais fatura bloqueada "
+            f"(<b>{pct(by_area.loc[worst, 'bloqueio'])}</b>, entre as que têm 300 itens ou mais). "
+            "Vale começar pelas áreas grandes com taxa alta, que é onde mais itens melhoram."
         )
     elif len(by_area) > 1:
         why = "Nenhuma fatura bloqueada nas áreas deste recorte."
     else:
         why = "Taxas de problema por área de compra (áreas com 300 itens ou mais)."
     section("Onde acontece", why)
-    if area != "Todas":
-        pass
-    elif by_area.empty:
+    if area == "Todas" and by_area.empty:
         st.caption("Nenhuma área com 300 itens ou mais neste recorte.")
-    else:
+    elif area == "Todas":
         hidden = view["spend_area"].nunique() - len(by_area)
         area_table = by_area.rename_axis("Área").reset_index()
         area_table[["bloqueio", "alterado", "regra"]] *= 100
@@ -419,7 +409,7 @@ with st.container(border=True):
         if hidden:
             st.caption(f"{hidden} áreas menores (menos de 300 itens) não aparecem na tabela.")
 
-# ---- Row 3: who breaks the rules -----------------------------------------------------
+# Who breaks the matching rules (R1 to R6 in p2p/conformance.py)
 vendors = (
     view.groupby("vendor")
     .agg(itens=("case_id", "count"), problemas=("any_violation", "sum"))
@@ -432,15 +422,12 @@ with st.container(border=True):
     else:
         total = vendors["problemas"].sum()
         if len(vendors) <= 10:
-            tail = (
-                f"Só <b>{len(vendors)} fornecedor{'es' if len(vendors) > 1 else ''}</b> "
-                "concentram esses itens."
-            )
+            tail = f"São só <b>{len(vendors)} fornecedor{'es' if len(vendors) > 1 else ''}</b>."
         else:
             top10 = vendors["problemas"].head(10).sum() / total
             tail = (
-                f"Os 10 primeiros fornecedores respondem por <b>{pct(top10)}</b> deles: "
-                "poucas conversas resolvem boa parte."
+                f"Dez fornecedores respondem por <b>{pct(top10)}</b> deles, então dá para "
+                "começar conversando com poucos."
             )
         section(
             "Quem quebra as regras",
@@ -492,7 +479,7 @@ with st.container(border=True):
                 }
             )
             st.dataframe(shown, hide_index=True, width="stretch", height=300)
-            # Cells starting with = + - @ (or whitespace) can run as formulas in Excel: prefix them
+            # Excel runs a cell starting with = + - @ as a formula; a leading ' stops that
             safe = review.astype({"Item": str, "Fornecedor": str, "Área": str, "Tipo": str})
             for col in ["Item", "Fornecedor", "Área", "Tipo"]:
                 safe[col] = safe[col].where(~safe[col].str.match(r"^[\s=+\-@]"), "'" + safe[col])
@@ -503,12 +490,12 @@ with st.container(border=True):
                 mime="text/csv",
             )
 
-# ---- Row 4: process map --------------------------------------------------------------
+# Process map, drawn only when asked because pm4py + Graphviz take a few seconds
 with st.container(border=True):
     section(
         "Como o processo anda",
-        "Cada caixa é uma etapa e cada seta, o que veio logo depois. Caminho ideal: "
-        "<b>criar pedido → entrada de mercadoria → lançar fatura → pagar</b>.",
+        "Cada caixa é uma etapa e cada seta mostra o que veio logo depois. O caminho "
+        "esperado é <b>criar pedido → entrada de mercadoria → lançar fatura → pagar</b>.",
     )
     m1, m2 = st.columns([1, 3], vertical_alignment="center")
     kind = m1.segmented_control("Nas setas", ["Quantidade", "Tempo"], default="Quantidade")
@@ -521,7 +508,7 @@ with st.container(border=True):
         st.image(process_map(tuple(sorted(sample)), kind or "Quantidade"), width=860)
 
 st.markdown(
-    f"<p class='foot'>Análise e painel: {AUTHOR} · Dados: BPI Challenge 2019 "
-    "(4TU.ResearchData) · Valores são de pedidos, não de perdas.</p>",
+    f"<p class='foot'>Feito por @{AUTHOR}. Dados do BPI Challenge 2019 (4TU.ResearchData). "
+    "Os valores são de pedidos, não de prejuízo.</p>",
     unsafe_allow_html=True,
 )

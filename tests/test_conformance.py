@@ -1,4 +1,4 @@
-"""Each rule is checked on a tiny hand-made log with one breaking case and one clean case."""
+"""Rule tests on a small log I wrote by hand: one case that breaks each rule, plus clean ones."""
 
 import duckdb
 import pandas as pd

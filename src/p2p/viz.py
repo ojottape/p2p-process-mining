@@ -6,15 +6,14 @@ from pathlib import Path
 
 import pandas as pd
 
-# Graphviz on Windows does not add itself to PATH when installed silently (winget)
+# winget installs Graphviz but doesn't put it on PATH, so look in the default folder too
 WINDOWS_GRAPHVIZ = Path(r"C:\Program Files\Graphviz\bin")
 
-# Activities typed by the vendor: their timestamps are not system timestamps
+# The vendor types these dates in by hand (some say 1948), so they are useless for timing
 VENDOR_ACTIVITIES = ("Vendor creates invoice", "Vendor creates debit memo")
 
 
 def ensure_graphviz() -> None:
-    """Make the Graphviz ``dot`` program findable, or fail with a clear message."""
     if shutil.which("dot"):
         return
     if (WINDOWS_GRAPHVIZ / "dot.exe").exists():
@@ -24,7 +23,6 @@ def ensure_graphviz() -> None:
 
 
 def to_pm4py(events: pd.DataFrame) -> pd.DataFrame:
-    """Rename our columns to the names pm4py expects."""
     import pm4py
 
     df = events.rename(
@@ -34,7 +32,10 @@ def to_pm4py(events: pd.DataFrame) -> pd.DataFrame:
 
 
 def keep_frequent(dfg: dict, start: dict, end: dict, min_share: float):
-    """Drop edges, start and end activities below ``min_share`` of the most frequent edge."""
+    """Hide anything rarer than ``min_share`` of the busiest edge.
+
+    Without this the map has a few hundred arrows and nobody can read it.
+    """
     cut = max(dfg.values()) * min_share
     dfg = {edge: n for edge, n in dfg.items() if n >= cut}
     start = {a: n for a, n in start.items() if n >= cut}
@@ -43,7 +44,6 @@ def keep_frequent(dfg: dict, start: dict, end: dict, min_share: float):
 
 
 def save_frequency_map(log: pd.DataFrame, path: Path, min_share: float = 0.02) -> Path:
-    """Save a directly-follows graph with edge counts."""
     import pm4py
 
     ensure_graphviz()
@@ -54,10 +54,7 @@ def save_frequency_map(log: pd.DataFrame, path: Path, min_share: float = 0.02) -
 
 
 def save_performance_map(log: pd.DataFrame, path: Path, min_share: float = 0.02) -> Path:
-    """Save a directly-follows graph with the median time on each edge.
-
-    Edges are chosen by frequency (as in the frequency map), so the two maps match.
-    """
+    # Same edges as the frequency map (picked by count, not time), so the two can be compared
     import pm4py
 
     ensure_graphviz()
