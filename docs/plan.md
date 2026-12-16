@@ -17,7 +17,7 @@ Study:
 
 Practice:
 - Count cases, events and activities in DuckDB; break them down by item category and vendor.
-- Deliverable: `notebooks/01_explore.ipynb`.
+- [x] Deliverable: `notebooks/01_explore.ipynb`.
 
 ## Week 2: discovery and performance
 

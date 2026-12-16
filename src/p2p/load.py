@@ -53,6 +53,7 @@ def convert(xes: Path = RAW_XES, out: Path = EVENTS_PARQUET) -> Path:
 def connect(parquet: Path = EVENTS_PARQUET) -> duckdb.DuckDBPyConnection:
     """Open an in-memory DuckDB with an ``events`` view over the Parquet file."""
     con = duckdb.connect()
+    con.execute("SET TimeZone = 'UTC'")  # show timestamps as stored, not in local time
     con.execute(f"CREATE VIEW events AS SELECT * FROM read_parquet('{parquet.as_posix()}')")
     return con
 
