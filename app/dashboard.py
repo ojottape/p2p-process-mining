@@ -1,6 +1,6 @@
-"""P2P process mining dashboard.
+"""Painel do processo de compras (P2P).
 
-Run:
+Rodar:
     uv run streamlit run app/dashboard.py
 """
 
@@ -10,22 +10,25 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from p2p import viz
+from p2p import pt, viz
 from p2p.cases import case_table
 from p2p.conformance import RULES
 from p2p.load import EVENTS_PARQUET, connect
 
-st.set_page_config(page_title="P2P Process Mining", layout="wide")
+st.set_page_config(page_title="Processo de compras", layout="wide")
 
 
-@st.cache_data(show_spinner="Loading the event log...")
+@st.cache_data(show_spinner="Carregando os dados...")
 def load_cases() -> pd.DataFrame:
-    return case_table(connect())
+    cases = case_table(connect())
+    cases["tipo"] = cases["item_category"].map(pt.CATEGORIES)
+    cases["caminho"] = cases["variant"].fillna("").map(pt.variant)
+    return cases
 
 
-@st.cache_data(show_spinner="Drawing the process map...")
-def process_maps(case_ids: tuple[str, ...]) -> tuple[bytes, bytes]:
-    """Frequency and performance maps for the given cases (PNG bytes)."""
+@st.cache_data(show_spinner="Desenhando o mapa...")
+def process_map(case_ids: tuple[str, ...], kind: str) -> bytes:
+    """Mapa do processo (PNG) com quantidade ou tempo em cada seta."""
     con = connect()
     con.register("selected", pd.DataFrame({"case_id": case_ids}))
     events = con.sql(f"""
@@ -33,173 +36,196 @@ def process_maps(case_ids: tuple[str, ...]) -> tuple[bytes, bytes]:
         FROM events e JOIN selected USING (case_id)
         WHERE e.activity NOT IN {viz.VENDOR_ACTIVITIES}
     """).df()
+    events["activity"] = events["activity"].map(pt.activity)
     log = viz.to_pm4py(events)
+    draw = viz.save_frequency_map if kind == "quantidade" else viz.save_performance_map
     with tempfile.TemporaryDirectory() as tmp:
-        freq = viz.save_frequency_map(log, Path(tmp) / "freq.png").read_bytes()
-        perf = viz.save_performance_map(log, Path(tmp) / "perf.png").read_bytes()
-    return freq, perf
+        return draw(log, Path(tmp) / "mapa.png").read_bytes()
 
 
-def pct(series: pd.Series) -> str:
-    return f"{100 * series.mean():.1f}%"
+def percent(value: float) -> str:
+    return f"{100 * value:.1f}%".replace(".", ",")
+
+
+def number(value: float) -> str:
+    return f"{value:,.0f}".replace(",", ".")
 
 
 if not EVENTS_PARQUET.exists():
-    st.error(
-        "No data yet. Run `uv run python scripts/download.py` and `uv run python -m p2p.load`."
-    )
+    st.error("Sem dados. Rode `uv run python scripts/download.py` e `uv run python -m p2p.load`.")
     st.stop()
 
 cases = load_cases()
 
-# ---- Filters -------------------------------------------------------------------------
-st.sidebar.header("Filters")
-categories = st.sidebar.multiselect(
-    "Item category (matching flow)",
-    sorted(cases["item_category"].unique()),
-    default=["3-way match, invoice before GR"],
+# ---- Filtros -------------------------------------------------------------------------
+st.sidebar.header("Filtros")
+tipos = st.sidebar.multiselect(
+    "Tipo de compra",
+    list(pt.CATEGORIES.values()),
+    default=[pt.CATEGORIES["3-way match, invoice before GR"]],
+    placeholder="Todos os tipos",
+    help="3 vias: o pagamento exige pedido, entrada de mercadoria e fatura batendo.",
 )
-areas = st.sidebar.multiselect("Spend area", sorted(cases["spend_area"].unique()))
+areas = st.sidebar.multiselect(
+    "Área de compra", sorted(cases["spend_area"].unique()), placeholder="Todas as áreas"
+)
 
 view = cases
-if categories:
-    view = view[view["item_category"].isin(categories)]
+if tipos:
+    view = view[view["tipo"].isin(tipos)]
 if areas:
     view = view[view["spend_area"].isin(areas)]
 
-st.sidebar.caption(f"{len(view):,} of {len(cases):,} order items selected")
-st.sidebar.markdown(
-    "Data: [BPI Challenge 2019](https://doi.org/10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1)"
+st.sidebar.caption(f"{number(len(view))} de {number(len(cases))} itens de pedido")
+st.sidebar.caption(
+    "Dados reais e anônimos de uma multinacional, 2018: "
+    "[BPI Challenge 2019](https://doi.org/10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1)"
 )
 
-st.title("Purchase-to-pay: how the process really runs")
+st.title("Compras: como o processo funciona de verdade")
+st.caption(
+    "Do pedido ao pagamento, reconstruído a partir dos registros do sistema (process mining)."
+)
 
 if view.empty:
-    st.warning("No order items match the filters.")
+    st.warning("Nenhum item com esses filtros.")
     st.stop()
 
-overview, process, waste, compliance = st.tabs(
-    ["Overview", "Process map", "Delays and rework", "Compliance"]
-)
+resumo, mapa, atrasos, regras = st.tabs(["Resumo", "Mapa do processo", "Atrasos", "Regras"])
 
-# ---- Overview ------------------------------------------------------------------------
-with overview:
+# ---- Resumo --------------------------------------------------------------------------
+with resumo:
     paid = view.dropna(subset=["days_po_to_clear"])
-    c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("Order items", f"{len(view):,}")
-    c2.metric("Follow the happy path", pct(view["happy_path"]))
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Itens de pedido", number(len(view)))
+    c2.metric("Seguem o caminho ideal", percent(view["happy_path"].mean()))
     c3.metric(
-        "Order to payment (median)",
-        f"{paid['days_po_to_clear'].median():.0f} days" if len(paid) else "n/a",
+        "Do pedido ao pagamento",
+        f"{paid['days_po_to_clear'].median():.0f} dias" if len(paid) else "—",
+        help="Mediana, só itens já pagos.",
     )
-    c4.metric("With a payment block", pct(view["payment_block"]))
-    c5.metric("Break a rule", pct(view["any_violation"]))
+    c4.metric("Quebram alguma regra", percent(view["any_violation"].mean()))
 
-    st.subheader("Most common variants")
-    variants = view["variant"].value_counts().head(10).rename("items").to_frame()
-    variants["share"] = (100 * variants["items"] / len(view)).round(1).astype(str) + "%"
-    st.dataframe(variants, width="stretch")
-
-    st.subheader("Order items created per month")
-    monthly = view.set_index("po")["case_id"].resample("MS").count().rename("order items")
-    monthly.index = monthly.index.strftime("%Y-%m")
-    st.bar_chart(monthly)
-
-# ---- Process map ---------------------------------------------------------------------
-with process:
+    st.subheader("Caminhos mais comuns")
     st.caption(
-        "Arrows used less than 2% as often as the busiest one are hidden. "
-        "Vendor-typed events are left out (their dates are not system timestamps)."
+        "Caminho ideal: Criar pedido → Entrada de mercadoria → Lançar fatura → Pagar fatura."
+    )
+    top = view["caminho"].value_counts().head(8)
+    st.dataframe(
+        pd.DataFrame(
+            {
+                "Caminho": top.index,
+                "Itens": top.values,
+                "% dos itens": [percent(v) for v in top.values / len(view)],
+            }
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+
+# ---- Mapa do processo ----------------------------------------------------------------
+with mapa:
+    kind = st.radio(
+        "Mostrar nas setas",
+        ["quantidade", "tempo"],
+        format_func={"quantidade": "Quantas vezes", "tempo": "Quanto tempo (mediana)"}.get,
+        horizontal=True,
+    )
+    st.caption(
+        "Cada caixa é uma etapa; cada seta, o que veio logo depois. "
+        "Setas grossas são os caminhos mais comuns; no tempo, vermelho é lento."
     )
     sample = view["case_id"]
     if len(sample) > 60_000:
         sample = sample.sample(60_000, random_state=0)
-        st.info("Map drawn from a random sample of 60,000 order items, to stay fast.")
-    freq_png, perf_png = process_maps(tuple(sorted(sample)))
-    left, right = st.columns(2)
-    left.markdown("**How often** (number on each arrow)")
-    left.image(freq_png)
-    right.markdown("**How long** (median time on each arrow; red is slow)")
-    right.image(perf_png)
+    st.image(process_map(tuple(sorted(sample)), kind))
 
-# ---- Delays and rework ---------------------------------------------------------------
-with waste:
-    st.markdown(
-        "Paid order items, split by whether the invoice was blocked for payment "
-        "and whether the order was changed (price or quantity)."
-    )
+# ---- Atrasos -------------------------------------------------------------------------
+with atrasos:
+    st.caption("Itens já pagos: quanto tempo do pedido ao pagamento, com e sem problemas.")
     paid = view.dropna(subset=["days_po_to_clear"])
-    impact = (
-        paid.groupby(["payment_block", "order_changed"])
-        .agg(
-            items=("case_id", "count"),
-            invoice_to_payment_days=("days_invoice_to_clear", "median"),
-            order_to_payment_days=("days_po_to_clear", "median"),
-        )
-        .round(1)
-        .reset_index()
+    group = (
+        paid["payment_block"].map({True: "bloqueio", False: ""})
+        + paid["order_changed"].map({True: "mudança", False: ""})
+    ).map(
+        {
+            "": "Sem problemas",
+            "bloqueio": "Fatura bloqueada",
+            "mudança": "Pedido alterado",
+            "bloqueiomudança": "Bloqueada e alterado",
+        }
     )
-    st.dataframe(impact, width="stretch", hide_index=True)
+    days = paid.groupby(group)["days_po_to_clear"].median().round(0)
+    order = ["Sem problemas", "Fatura bloqueada", "Pedido alterado", "Bloqueada e alterado"]
+    days = days.reindex([o for o in order if o in days.index])
+    st.bar_chart(days, horizontal=True, x_label="", y_label="dias (mediana)", sort=False)
 
-    st.subheader("By spend area")
+    if "Sem problemas" in days.index and len(days) > 1:
+        worst = days.drop("Sem problemas").max()
+        st.info(
+            f"Um item sem problemas leva **{days['Sem problemas']:.0f} dias**. "
+            f"Com problemas, chega a **{worst:.0f} dias**."
+        )
+
+    st.subheader("Por área de compra")
     by_area = (
         view.groupby("spend_area")
         .agg(
-            items=("case_id", "count"),
-            blocked=("payment_block", "mean"),
-            changed=("order_changed", "mean"),
+            Itens=("case_id", "count"),
+            bloqueio=("payment_block", "mean"),
+            alterado=("order_changed", "mean"),
         )
-        .query("items >= 500")
-        .sort_values("items", ascending=False)
+        .query("Itens >= 500")
+        .sort_values("bloqueio", ascending=False)
     )
-    by_area[["blocked", "changed"]] = (100 * by_area[["blocked", "changed"]]).round(1)
-    st.bar_chart(by_area[["blocked", "changed"]], stack=False, y_label="% of order items")
-    st.dataframe(by_area, width="stretch")
+    by_area["% com fatura bloqueada"] = by_area.pop("bloqueio").map(percent)
+    by_area["% com pedido alterado"] = by_area.pop("alterado").map(percent)
+    st.dataframe(by_area.rename_axis("Área"), width="stretch")
 
-# ---- Compliance ----------------------------------------------------------------------
-with compliance:
+# ---- Regras --------------------------------------------------------------------------
+with regras:
+    st.caption("Regras do 3 vias (pedido × entrada × fatura). O valor é o dos pedidos, não perda.")
     rows = []
     for rule in RULES:
+        title, why = pt.RULES[rule.code]
         hit = view[view[rule.code]]
         rows.append(
             {
-                "rule": rule.code,
-                "title": rule.title,
-                "items": len(hit),
-                "% of items": round(100 * len(hit) / len(view), 2),
-                "order value (EUR)": round(hit["po_value_eur"].sum()),
-                "why it matters": rule.why,
+                "Regra": title,
+                "O que significa": why,
+                "Itens": len(hit),
+                "% dos itens": percent(len(hit) / len(view)),
+                "Valor dos pedidos (€)": number(hit["po_value_eur"].sum()),
             }
         )
-    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
-    st.caption("Order value is the value of the order items involved, not a loss.")
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
-    st.subheader("Vendors behind the violations")
-    rule_codes = [r.code for r in RULES]
+    st.subheader("Fornecedores com mais problemas")
     vendors = (
         view.groupby("vendor")
-        .agg(items=("case_id", "count"), violations=("any_violation", "sum"))
-        .join(view.groupby("vendor")[rule_codes].sum())
-        .query("violations > 0")
-        .sort_values("violations", ascending=False)
+        .agg(Itens=("case_id", "count"), Problemas=("any_violation", "sum"))
+        .query("Problemas > 0")
+        .sort_values("Problemas", ascending=False)
     )
-    vendors["cumulative share"] = (
-        100 * vendors["violations"].cumsum() / vendors["violations"].sum()
-    ).round(1)
-    st.dataframe(vendors.head(15), width="stretch")
+    if vendors.empty:
+        st.success("Nenhum problema com esses filtros.")
+    else:
+        vendors["% de todos os problemas (acumulado)"] = (
+            vendors["Problemas"].cumsum() / vendors["Problemas"].sum()
+        ).map(percent)
+        st.dataframe(vendors.head(10).rename_axis("Fornecedor"), width="stretch")
 
-    st.subheader("Order items to review")
-    chosen = st.selectbox(
-        "Rule", rule_codes, format_func=lambda c: f"{c} · {RULES[rule_codes.index(c)].title}"
-    )
-    to_review = view.loc[
-        view[chosen],
-        ["case_id", "vendor", "spend_area", "item_category", "po_value_eur", "po", "variant"],
+    st.subheader("Itens para revisar")
+    codes = [r.code for r in RULES]
+    chosen = st.selectbox("Regra", codes, format_func=lambda c: pt.RULES[c][0])
+    review = view.loc[
+        view[chosen], ["case_id", "vendor", "spend_area", "tipo", "po_value_eur", "po"]
     ].sort_values("po_value_eur", ascending=False)
-    st.dataframe(to_review, width="stretch", hide_index=True)
+    review.columns = ["Item", "Fornecedor", "Área", "Tipo", "Valor (€)", "Data do pedido"]
+    st.dataframe(review, hide_index=True, width="stretch")
     st.download_button(
-        "Download as CSV",
-        to_review.to_csv(index=False).encode("utf-8"),
-        file_name=f"p2p_{chosen}_items.csv",
+        "Baixar em CSV",
+        review.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
+        file_name=f"itens_{chosen}.csv",
         mime="text/csv",
     )
